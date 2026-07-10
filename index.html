@@ -84,13 +84,16 @@
     padding: 12px;
   }
   #copyBtn.done { background: #2ecc71; }
-  #clearBtn {
+  #clearBtn, #prevBtn {
     flex: 1;
     background: #fff;
     color: #b06a2c;
     border: 1.5px solid #ffd3a1;
-    padding: 12px;
+    padding: 12px 4px;
+    font-size: 13px;
+    white-space: nowrap;
   }
+  #prevBtn { flex: 1.2; }
   section { padding: 4px 12px; }
   h2 {
     font-size: 14px;
@@ -182,6 +185,7 @@
   <textarea id="output" readonly placeholder="下から食べたものをタップしてね"></textarea>
   <label id="closingRow"><input type="checkbox" id="closingChk" checked> お願いの一文を付ける（気にして見てほしい時）</label>
   <div class="btn-row">
+    <button id="prevBtn">⏮ 前日と同じ</button>
     <button id="clearBtn">クリア</button>
     <button id="copyBtn">📋 コピーする</button>
   </div>
@@ -521,6 +525,7 @@ document.getElementById("copyBtn").onclick = async () => {
     window.getSelection().removeAllRanges();
   }
   if (ok) {
+    saveHistory();
     const btn = document.getElementById("copyBtn");
     btn.textContent = "✅ コピーしました！";
     btn.classList.add("done");
@@ -532,6 +537,49 @@ document.getElementById("copyBtn").onclick = async () => {
   } else {
     toast("コピーできませんでした");
   }
+};
+
+// ===== 「前日と同じ」：コピーした内容を日付つきで記録・呼び出し =====
+function todayStr() {
+  const d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+function saveHistory() {
+  const key = activeTab === "meal" ? "hist_meal" : "hist_yousu";
+  const hist = load(key, []);
+  const data = activeTab === "meal"
+    ? { selected: [...selected], free: document.getElementById("freeText").value }
+    : { selected: [...ySelected], free: document.getElementById("yFreeText").value,
+        closing: document.getElementById("closingChk").checked };
+  // 同じ日に何度もコピーしたら、その日の記録は最新のものだけ残す
+  const filtered = hist.filter(e => e.date !== todayStr());
+  filtered.unshift({ date: todayStr(), data });
+  save(key, filtered.slice(0, 30));
+}
+
+document.getElementById("prevBtn").onclick = () => {
+  const key = activeTab === "meal" ? "hist_meal" : "hist_yousu";
+  const hist = load(key, []);
+  // 今日より前の記録を優先し、なければ一番新しい記録を使う
+  const entry = hist.find(e => e.date !== todayStr()) || hist[0];
+  if (!entry) {
+    toast("まだ記録がありません（コピーすると記録されます）");
+    return;
+  }
+  if (activeTab === "meal") {
+    selected = [...entry.data.selected];
+    document.getElementById("freeText").value = entry.data.free || "";
+    renderCategories();
+  } else {
+    ySelected = [...entry.data.selected];
+    document.getElementById("yFreeText").value = entry.data.free || "";
+    document.getElementById("closingChk").checked = entry.data.closing !== false;
+    renderYousu();
+  }
+  updateOutput();
+  const [y, m, d] = entry.date.split("-");
+  toast(Number(m) + "/" + Number(d) + " にコピーした内容を呼び出しました");
 };
 
 document.getElementById("clearBtn").onclick = () => {
