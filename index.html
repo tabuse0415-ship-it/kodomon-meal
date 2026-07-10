@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ff9f43">
+<title>きょうのごはん</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    background: #fff8f0;
+    color: #4a3728;
+    padding-bottom: 40px;
+  }
+  header {
+    background: #ff9f43;
+    color: #fff;
+    padding: 14px 16px;
+    font-size: 18px;
+    font-weight: 700;
+    padding-top: calc(14px + env(safe-area-inset-top));
+  }
+  .sticky {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: #fff;
+    border-bottom: 2px solid #ffe0bd;
+    padding: 10px 12px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.06);
+  }
+  #output {
+    width: 100%;
+    min-height: 58px;
+    border: 1.5px solid #ffd3a1;
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 16px;
+    line-height: 1.5;
+    background: #fffdf9;
+    resize: none;
+    font-family: inherit;
+    color: inherit;
+  }
+  .btn-row { display: flex; gap: 8px; margin-top: 8px; }
+  button {
+    font-family: inherit;
+    border: none;
+    border-radius: 10px;
+    font-size: 15px;
+    cursor: pointer;
+  }
+  #copyBtn {
+    flex: 2;
+    background: #ff9f43;
+    color: #fff;
+    font-size: 17px;
+    font-weight: 700;
+    padding: 12px;
+  }
+  #copyBtn.done { background: #2ecc71; }
+  #clearBtn {
+    flex: 1;
+    background: #fff;
+    color: #b06a2c;
+    border: 1.5px solid #ffd3a1;
+    padding: 12px;
+  }
+  section { padding: 4px 12px; }
+  h2 {
+    font-size: 14px;
+    color: #b06a2c;
+    margin: 14px 0 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    background: #fff;
+    border: 1.5px solid #ffd3a1;
+    color: #4a3728;
+    border-radius: 20px;
+    padding: 10px 15px;
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .chip.on {
+    background: #ff9f43;
+    border-color: #ff9f43;
+    color: #fff;
+    font-weight: 700;
+  }
+  .chip.add {
+    border-style: dashed;
+    color: #c99;
+    background: transparent;
+  }
+  .chip .del {
+    margin-left: 6px;
+    color: #e74c3c;
+    font-weight: 700;
+  }
+  .preset-chip {
+    background: #ffe9d1;
+    border: 1.5px solid #ffc784;
+    border-radius: 20px;
+    padding: 10px 15px;
+    font-size: 15px;
+    min-height: 44px;
+  }
+  #freeText {
+    width: 100%;
+    border: 1.5px solid #ffd3a1;
+    border-radius: 10px;
+    padding: 10px;
+    font-size: 16px;
+    font-family: inherit;
+    margin-top: 4px;
+  }
+  .small-btn {
+    background: #fff;
+    border: 1.5px solid #ffd3a1;
+    color: #b06a2c;
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+  #toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #333;
+    color: #fff;
+    padding: 10px 20px;
+    border-radius: 20px;
+    font-size: 14px;
+    opacity: 0;
+    transition: opacity .3s;
+    pointer-events: none;
+    z-index: 99;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>きょうのごはん 🍚</header>
+
+<div class="sticky">
+  <textarea id="output" readonly placeholder="下から食べたものをタップしてね"></textarea>
+  <div class="btn-row">
+    <button id="clearBtn">クリア</button>
+    <button id="copyBtn">📋 コピーする</button>
+  </div>
+</div>
+
+<section>
+  <h2>⭐ いつものメニュー <button class="small-btn" id="savePresetBtn">今の選択を保存</button></h2>
+  <div class="chips" id="presetChips"></div>
+</section>
+
+<section id="categories"></section>
+
+<section>
+  <h2>✏️ 自由に追記</h2>
+  <input id="freeText" placeholder="例：おかわりしました">
+</section>
+
+<section style="margin-top:10px">
+  <button class="small-btn" id="editBtn">🛠 食材リストを編集</button>
+</section>
+
+<div id="toast"></div>
+
+<script>
+const DEFAULT_ITEMS = {
+  "🍚 主食": ["ごはん","おにぎり","パン","うどん","そうめん","おかゆ","パンケーキ"],
+  "🍳 おかず": ["卵焼き","納豆","ウインナー","鶏肉","鮭","豆腐","ハンバーグ","しらす","のり"],
+  "🥦 野菜": ["にんじん","ブロッコリー","トマト","きゅうり","かぼちゃ","ほうれん草","コーン","じゃがいも","玉ねぎ"],
+  "🍲 汁物": ["みそ汁","野菜スープ","コーンスープ"],
+  "🍌 果物・デザート": ["バナナ","りんご","みかん","いちご","ぶどう","ヨーグルト","ゼリー"],
+  "🥛 飲み物": ["牛乳","麦茶","水","ジュース"]
+};
+
+let items = load("kondate_items", DEFAULT_ITEMS);
+let presets = load("kondate_presets", []);
+let selected = [];
+let editMode = false;
+
+function load(key, fallback) {
+  try {
+    const v = localStorage.getItem(key);
+    return v ? JSON.parse(v) : fallback;
+  } catch (e) { return fallback; }
+}
+function save(key, val) {
+  try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+}
+
+function buildText() {
+  let t = selected.join("、");
+  const free = document.getElementById("freeText").value.trim();
+  if (free) t += (t ? "。" : "") + free;
+  return t;
+}
+
+function updateOutput() {
+  document.getElementById("output").value = buildText();
+}
+
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  setTimeout(() => el.classList.remove("show"), 1800);
+}
+
+function renderCategories() {
+  const root = document.getElementById("categories");
+  root.innerHTML = "";
+  for (const [cat, list] of Object.entries(items)) {
+    const h = document.createElement("h2");
+    h.textContent = cat;
+    root.appendChild(h);
+    const box = document.createElement("div");
+    box.className = "chips";
+    list.forEach(name => {
+      const b = document.createElement("button");
+      b.className = "chip" + (selected.includes(name) ? " on" : "");
+      b.textContent = name;
+      if (editMode) {
+        const x = document.createElement("span");
+        x.className = "del";
+        x.textContent = "×";
+        b.appendChild(x);
+        b.onclick = () => {
+          if (confirm("「" + name + "」を削除しますか？")) {
+            items[cat] = items[cat].filter(n => n !== name);
+            save("kondate_items", items);
+            renderCategories();
+          }
+        };
+      } else {
+        b.onclick = () => {
+          if (selected.includes(name)) {
+            selected = selected.filter(n => n !== name);
+          } else {
+            selected.push(name);
+          }
+          updateOutput();
+          renderCategories();
+        };
+      }
+      box.appendChild(b);
+    });
+    if (editMode) {
+      const add = document.createElement("button");
+      add.className = "chip add";
+      add.textContent = "＋ 追加";
+      add.onclick = () => {
+        const name = prompt(cat + " に追加する名前：");
+        if (name && name.trim()) {
+          items[cat].push(name.trim());
+          save("kondate_items", items);
+          renderCategories();
+        }
+      };
+      box.appendChild(add);
+    }
+    root.appendChild(box);
+  }
+}
+
+function renderPresets() {
+  const box = document.getElementById("presetChips");
+  box.innerHTML = "";
+  if (presets.length === 0) {
+    const p = document.createElement("span");
+    p.style.cssText = "font-size:13px;color:#c9a480;";
+    p.textContent = "よく使う組み合わせを保存できます";
+    box.appendChild(p);
+  }
+  presets.forEach((pr, i) => {
+    const b = document.createElement("button");
+    b.className = "preset-chip";
+    b.textContent = "⭐ " + pr.name;
+    if (editMode) {
+      const x = document.createElement("span");
+      x.className = "del";
+      x.textContent = "×";
+      b.appendChild(x);
+      b.onclick = () => {
+        if (confirm("「" + pr.name + "」を削除しますか？")) {
+          presets.splice(i, 1);
+          save("kondate_presets", presets);
+          renderPresets();
+        }
+      };
+    } else {
+      b.onclick = () => {
+        selected = [...pr.items];
+        updateOutput();
+        renderCategories();
+        toast("「" + pr.name + "」を呼び出しました");
+      };
+    }
+    box.appendChild(b);
+  });
+}
+
+document.getElementById("copyBtn").onclick = async () => {
+  const text = buildText();
+  if (!text) { toast("まだ何も選ばれていません"); return; }
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    ok = true;
+  } catch (e) {
+    const out = document.getElementById("output");
+    out.removeAttribute("readonly");
+    out.select();
+    out.setSelectionRange(0, 99999);
+    ok = document.execCommand("copy");
+    out.setAttribute("readonly", "");
+    window.getSelection().removeAllRanges();
+  }
+  if (ok) {
+    const btn = document.getElementById("copyBtn");
+    btn.textContent = "✅ コピーしました！";
+    btn.classList.add("done");
+    setTimeout(() => {
+      btn.textContent = "📋 コピーする";
+      btn.classList.remove("done");
+    }, 2000);
+    toast("コドモンを開いて貼り付けてください");
+  } else {
+    toast("コピーできませんでした");
+  }
+};
+
+document.getElementById("clearBtn").onclick = () => {
+  selected = [];
+  document.getElementById("freeText").value = "";
+  updateOutput();
+  renderCategories();
+};
+
+document.getElementById("savePresetBtn").onclick = () => {
+  if (selected.length === 0) { toast("先に食材を選んでください"); return; }
+  const name = prompt("この組み合わせの名前：", "いつもの朝食");
+  if (name && name.trim()) {
+    presets.push({ name: name.trim(), items: [...selected] });
+    save("kondate_presets", presets);
+    renderPresets();
+    toast("保存しました");
+  }
+};
+
+document.getElementById("editBtn").onclick = () => {
+  editMode = !editMode;
+  document.getElementById("editBtn").textContent = editMode ? "✅ 編集を終わる" : "🛠 食材リストを編集";
+  renderCategories();
+  renderPresets();
+};
+
+document.getElementById("freeText").addEventListener("input", updateOutput);
+
+renderCategories();
+renderPresets();
+updateOutput();
+</script>
+</body>
+</html>
