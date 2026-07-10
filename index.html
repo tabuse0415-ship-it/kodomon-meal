@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#ff9f43">
-<title>きょうのごはん</title>
+<title>れんらくちょう入力</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
@@ -18,11 +18,24 @@
   header {
     background: #ff9f43;
     color: #fff;
-    padding: 14px 16px;
-    font-size: 18px;
-    font-weight: 700;
-    padding-top: calc(14px + env(safe-area-inset-top));
+    padding: 12px 12px 10px;
+    padding-top: calc(12px + env(safe-area-inset-top));
   }
+  .htitle { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab {
+    flex: 1;
+    background: rgba(255,255,255,.25);
+    color: #fff;
+    border: none;
+    padding: 10px;
+    border-radius: 10px;
+    font-weight: 700;
+    font-size: 16px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .tab.on { background: #fff; color: #e8871e; }
   .sticky {
     position: sticky;
     top: 0;
@@ -34,7 +47,7 @@
   }
   #output {
     width: 100%;
-    min-height: 58px;
+    min-height: 64px;
     border: 1.5px solid #ffd3a1;
     border-radius: 10px;
     padding: 8px 10px;
@@ -45,6 +58,15 @@
     font-family: inherit;
     color: inherit;
   }
+  #closingRow {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: #b06a2c;
+    margin-top: 6px;
+  }
+  #closingRow input { width: 18px; height: 18px; }
   .btn-row { display: flex; gap: 8px; margin-top: 8px; }
   button {
     font-family: inherit;
@@ -112,7 +134,7 @@
     font-size: 15px;
     min-height: 44px;
   }
-  #freeText {
+  .free-input {
     width: 100%;
     border: 1.5px solid #ffd3a1;
     border-radius: 10px;
@@ -148,35 +170,53 @@
 </style>
 </head>
 <body>
-<header>きょうのごはん 🍚</header>
+<header>
+  <div class="htitle">れんらくちょう入力 ✍️</div>
+  <div class="tabs">
+    <button class="tab on" id="tabMeal">🍚 ごはん</button>
+    <button class="tab" id="tabYousu">😊 ようす</button>
+  </div>
+</header>
 
 <div class="sticky">
   <textarea id="output" readonly placeholder="下から食べたものをタップしてね"></textarea>
+  <label id="closingRow"><input type="checkbox" id="closingChk" checked> お願いの一文を付ける（気にして見てほしい時）</label>
   <div class="btn-row">
     <button id="clearBtn">クリア</button>
     <button id="copyBtn">📋 コピーする</button>
   </div>
 </div>
 
-<section>
-  <h2>⭐ いつものメニュー <button class="small-btn" id="savePresetBtn">今の選択を保存</button></h2>
-  <div class="chips" id="presetChips"></div>
-</section>
+<div id="mealPane">
+  <section>
+    <h2>⭐ いつものメニュー <button class="small-btn" id="savePresetBtn">今の選択を保存</button></h2>
+    <div class="chips" id="presetChips"></div>
+  </section>
+  <section id="categories"></section>
+  <section>
+    <h2>✏️ 自由に追記</h2>
+    <input id="freeText" class="free-input" placeholder="例：おかわりしました">
+  </section>
+  <section style="margin-top:10px">
+    <button class="small-btn" id="editBtn">🛠 食材リストを編集</button>
+  </section>
+</div>
 
-<section id="categories"></section>
-
-<section>
-  <h2>✏️ 自由に追記</h2>
-  <input id="freeText" placeholder="例：おかわりしました">
-</section>
-
-<section style="margin-top:10px">
-  <button class="small-btn" id="editBtn">🛠 食材リストを編集</button>
-</section>
+<div id="yousuPane" style="display:none">
+  <section id="yCategories"></section>
+  <section>
+    <h2>✏️ 自由に追記</h2>
+    <input id="yFreeText" class="free-input" placeholder="例：朝は平熱でした（36.8℃）">
+  </section>
+  <section style="margin-top:10px">
+    <button class="small-btn" id="yEditBtn">🛠 項目を編集</button>
+  </section>
+</div>
 
 <div id="toast"></div>
 
 <script>
+// ===== ごはんタブのデータ =====
 const DEFAULT_ITEMS = {
   "🍚 主食": ["ごはん","おにぎり","パン","うどん","そうめん","おかゆ","パンケーキ"],
   "🍳 おかず": ["卵焼き","納豆","ウインナー","鶏肉","鮭","豆腐","ハンバーグ","しらす","のり"],
@@ -186,10 +226,48 @@ const DEFAULT_ITEMS = {
   "🥛 飲み物": ["牛乳","麦茶","水","ジュース"]
 };
 
+// ===== ようすタブのデータ =====
+// te: 文の途中で使う形（〜て、〜く）  end: 文の最後で使う形
+// group: 同じグループ同士は「咳や鼻水が出ていて」のように「や」でまとめる
+const DEFAULT_YOUSU = {
+  "😊 ポジティブな様子": [
+    { label: "ご機嫌", te: "ご機嫌で", end: "ご機嫌に過ごしていました" },
+    { label: "よく笑っていた", te: "よく笑い", end: "よく笑っていました" },
+    { label: "元気に遊んだ", te: "元気に遊び", end: "元気に遊んでいました" },
+    { label: "食欲があった", te: "食欲もあり", end: "食欲もありました" },
+    { label: "ぐっすり寝た", te: "ぐっすり眠れていて", end: "ぐっすり眠れていました" },
+    { label: "おしゃべりが多い", te: "おしゃべりも多く", end: "おしゃべりも多かったです" }
+  ],
+  "😢 ネガティブな様子": [
+    { label: "ぐずっている", te: "ぐずっていて", end: "ぐずっている様子がありました" },
+    { label: "泣くことが多い", te: "泣くことが多く", end: "泣くことが多かったです" },
+    { label: "機嫌が悪い", te: "機嫌が悪く", end: "機嫌が悪い様子でした" },
+    { label: "甘えが強い", te: "甘えが強く", end: "甘えが強い様子でした" },
+    { label: "寝つきが悪かった", te: "寝つきが悪く", end: "寝つきが悪かったです" },
+    { label: "夜泣きした", te: "夜泣きがあり", end: "夜泣きがありました" }
+  ],
+  "🤒 体調面での様子": [
+    { label: "咳", noun: "咳", group: "deru" },
+    { label: "鼻水", noun: "鼻水", group: "deru" },
+    { label: "くしゃみ", noun: "くしゃみ", group: "deru" },
+    { label: "目やに", noun: "目やに", group: "deru" },
+    { label: "熱っぽい", te: "少し熱っぽく", end: "少し熱っぽい様子でした" },
+    { label: "食欲がない", te: "食欲があまりなく", end: "食欲があまりありませんでした" },
+    { label: "便がゆるい", te: "便がゆるく", end: "便がゆるめでした" },
+    { label: "湿疹", te: "肌に湿疹が見られ", end: "肌に湿疹が見られました" },
+    { label: "嘔吐", te: "嘔吐があり", end: "嘔吐がありました" }
+  ]
+};
+const CLOSING = "少し気にしてみていただけると助かります。";
+
 let items = load("kondate_items", DEFAULT_ITEMS);
 let presets = load("kondate_presets", []);
+let yItems = load("yousu_items", DEFAULT_YOUSU);
 let selected = [];
+let ySelected = [];
 let editMode = false;
+let yEditMode = false;
+let activeTab = "meal";
 
 function load(key, fallback) {
   try {
@@ -200,18 +278,6 @@ function load(key, fallback) {
 function save(key, val) {
   try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
 }
-
-function buildText() {
-  let t = selected.join("、");
-  const free = document.getElementById("freeText").value.trim();
-  if (free) t += (t ? "。" : "") + free;
-  return t;
-}
-
-function updateOutput() {
-  document.getElementById("output").value = buildText();
-}
-
 function toast(msg) {
   const el = document.getElementById("toast");
   el.textContent = msg;
@@ -219,6 +285,65 @@ function toast(msg) {
   setTimeout(() => el.classList.remove("show"), 1800);
 }
 
+// ===== 文章の組み立て =====
+function mealText() {
+  let t = selected.join("、");
+  const free = document.getElementById("freeText").value.trim();
+  if (free) t += (t ? "。" : "") + free;
+  return t;
+}
+
+function clauseForms(list) {
+  // 選択された項目を文のパーツ {te, end} の配列にする（groupは「や」でまとめる）
+  const groups = {};
+  const clauses = [];
+  list.forEach(it => {
+    if (!ySelected.includes(it.label)) return;
+    if (it.group) {
+      (groups[it.group] = groups[it.group] || []).push(it.noun || it.label);
+    } else if (it.te && it.end) {
+      clauses.push({ te: it.te, end: it.end });
+    } else {
+      clauses.push({ te: it.label + "の様子があり", end: it.label + "の様子がありました" });
+    }
+  });
+  const groupClauses = Object.values(groups).map(nouns => ({
+    te: nouns.join("や") + "が出ていて",
+    end: nouns.join("や") + "が出ている様子がありました"
+  }));
+  return groupClauses.concat(clauses);
+}
+
+function toSentence(clauses) {
+  if (clauses.length === 0) return "";
+  if (clauses.length === 1) return clauses[0].end + "。";
+  return clauses.slice(0, -1).map(c => c.te).join("、") + "、" + clauses[clauses.length - 1].end + "。";
+}
+
+function yousuText() {
+  let pos = [], neg = [], health = [];
+  for (const [cat, list] of Object.entries(yItems)) {
+    const c = clauseForms(list);
+    if (cat.indexOf("ポジ") >= 0) pos = pos.concat(c);
+    else if (cat.indexOf("ネガ") >= 0) neg = neg.concat(c);
+    else health = health.concat(c);
+  }
+  const concern = health.concat(neg); // 体調→ネガティブの順で1つの文に
+  let t = toSentence(pos) + toSentence(concern);
+  if (concern.length > 0 && document.getElementById("closingChk").checked) t += CLOSING;
+  const free = document.getElementById("yFreeText").value.trim();
+  if (free) t += free;
+  return t;
+}
+
+function buildText() {
+  return activeTab === "meal" ? mealText() : yousuText();
+}
+function updateOutput() {
+  document.getElementById("output").value = buildText();
+}
+
+// ===== ごはんタブの描画 =====
 function renderCategories() {
   const root = document.getElementById("categories");
   root.innerHTML = "";
@@ -246,11 +371,8 @@ function renderCategories() {
         };
       } else {
         b.onclick = () => {
-          if (selected.includes(name)) {
-            selected = selected.filter(n => n !== name);
-          } else {
-            selected.push(name);
-          }
+          if (selected.includes(name)) selected = selected.filter(n => n !== name);
+          else selected.push(name);
           updateOutput();
           renderCategories();
         };
@@ -312,6 +434,76 @@ function renderPresets() {
   });
 }
 
+// ===== ようすタブの描画 =====
+function renderYousu() {
+  const root = document.getElementById("yCategories");
+  root.innerHTML = "";
+  for (const [cat, list] of Object.entries(yItems)) {
+    const h = document.createElement("h2");
+    h.textContent = cat;
+    root.appendChild(h);
+    const box = document.createElement("div");
+    box.className = "chips";
+    list.forEach(it => {
+      const b = document.createElement("button");
+      b.className = "chip" + (ySelected.includes(it.label) ? " on" : "");
+      b.textContent = it.label;
+      if (yEditMode) {
+        const x = document.createElement("span");
+        x.className = "del";
+        x.textContent = "×";
+        b.appendChild(x);
+        b.onclick = () => {
+          if (confirm("「" + it.label + "」を削除しますか？")) {
+            yItems[cat] = yItems[cat].filter(n => n.label !== it.label);
+            save("yousu_items", yItems);
+            renderYousu();
+          }
+        };
+      } else {
+        b.onclick = () => {
+          if (ySelected.includes(it.label)) ySelected = ySelected.filter(n => n !== it.label);
+          else ySelected.push(it.label);
+          updateOutput();
+          renderYousu();
+        };
+      }
+      box.appendChild(b);
+    });
+    if (yEditMode) {
+      const add = document.createElement("button");
+      add.className = "chip add";
+      add.textContent = "＋ 追加";
+      add.onclick = () => {
+        const name = prompt(cat + " に追加する言葉：");
+        if (name && name.trim()) {
+          yItems[cat].push({ label: name.trim() });
+          save("yousu_items", yItems);
+          renderYousu();
+        }
+      };
+      box.appendChild(add);
+    }
+    root.appendChild(box);
+  }
+}
+
+// ===== タブ切り替え =====
+function switchTab(tab) {
+  activeTab = tab;
+  document.getElementById("tabMeal").classList.toggle("on", tab === "meal");
+  document.getElementById("tabYousu").classList.toggle("on", tab === "yousu");
+  document.getElementById("mealPane").style.display = tab === "meal" ? "" : "none";
+  document.getElementById("yousuPane").style.display = tab === "yousu" ? "" : "none";
+  document.getElementById("closingRow").style.display = tab === "yousu" ? "flex" : "none";
+  document.getElementById("output").placeholder =
+    tab === "meal" ? "下から食べたものをタップしてね" : "下から当てはまる様子をタップしてね";
+  updateOutput();
+}
+document.getElementById("tabMeal").onclick = () => switchTab("meal");
+document.getElementById("tabYousu").onclick = () => switchTab("yousu");
+
+// ===== 共通ボタン =====
 document.getElementById("copyBtn").onclick = async () => {
   const text = buildText();
   if (!text) { toast("まだ何も選ばれていません"); return; }
@@ -343,10 +535,17 @@ document.getElementById("copyBtn").onclick = async () => {
 };
 
 document.getElementById("clearBtn").onclick = () => {
-  selected = [];
-  document.getElementById("freeText").value = "";
+  if (activeTab === "meal") {
+    selected = [];
+    document.getElementById("freeText").value = "";
+    renderCategories();
+  } else {
+    ySelected = [];
+    document.getElementById("yFreeText").value = "";
+    document.getElementById("closingChk").checked = true;
+    renderYousu();
+  }
   updateOutput();
-  renderCategories();
 };
 
 document.getElementById("savePresetBtn").onclick = () => {
@@ -367,10 +566,19 @@ document.getElementById("editBtn").onclick = () => {
   renderPresets();
 };
 
+document.getElementById("yEditBtn").onclick = () => {
+  yEditMode = !yEditMode;
+  document.getElementById("yEditBtn").textContent = yEditMode ? "✅ 編集を終わる" : "🛠 項目を編集";
+  renderYousu();
+};
+
 document.getElementById("freeText").addEventListener("input", updateOutput);
+document.getElementById("yFreeText").addEventListener("input", updateOutput);
+document.getElementById("closingChk").addEventListener("change", updateOutput);
 
 renderCategories();
 renderPresets();
+renderYousu();
 updateOutput();
 </script>
 </body>
